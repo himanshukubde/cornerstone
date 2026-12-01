@@ -31,7 +31,9 @@ import {
   Target,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
+import { rolePath } from "@/lib/role-slug";
 import { actDomainDataset, actJobRoleDetail } from "@/data/assessment-dataset";
 import { allSkills, matchDomain, skillInStack } from "@/lib/assessment-match";
 import {
@@ -45,6 +47,8 @@ import {
 } from "@/lib/application-schema";
 import "./apply.css";
 
+const RETURN_KEY = "cs-assessment-return";
+const SNAPSHOT_KEY = "cs-assessment-snapshot";
 const CALENDLY_URL = "https://calendly.com/services-actcornerstone/30min";
 
 type Stage = "intro" | "details" | 1 | 2 | 3 | 4 | 5 | "result" | "plan";
@@ -161,8 +165,33 @@ export default function AssessmentPage() {
   // Every step is its own browser-history entry, so the browser/phone Back button
   // steps back one screen at a time instead of leaving /apply.
   useEffect(() => {
-    // A refresh loses the answers, so always restart at the intro and drop any stale step.
-    window.history.replaceState({ ...window.history.state, asmt: "intro" }, "");
+    // Coming back (browser Back) from a role roadmap page: restore the saved answers and step.
+    // Next's client-side Back is a popstate, so we use a flag set when the role card was clicked.
+    let restored = false;
+    if (sessionStorage.getItem(RETURN_KEY)) {
+      try {
+        const snap = JSON.parse(sessionStorage.getItem(SNAPSHOT_KEY) || "null");
+        if (snap && snap.stage) {
+          setContact(snap.contact);
+          setExperience(snap.experience);
+          setStatus(snap.status);
+          setWorkAuthorization(snap.workAuthorization);
+          setEducation(snap.education);
+          setSkills(snap.skills);
+          setCustomSkills(snap.customSkills);
+          setPlanStep(snap.planStep ?? 0);
+          leadId.current = snap.leadId ?? null;
+          setStage(snap.stage as Stage);
+          window.history.replaceState({ ...window.history.state, asmt: snap.stage }, "");
+          restored = true;
+        }
+      } catch {}
+    }
+    // A refresh loses the answers, so otherwise restart at the intro and drop any stale step.
+    if (!restored) {
+      sessionStorage.removeItem(SNAPSHOT_KEY);
+      window.history.replaceState({ ...window.history.state, asmt: "intro" }, "");
+    }
     const onPop = (e: PopStateEvent) => {
       const s = e.state && typeof e.state === "object" && "asmt" in e.state ? (e.state.asmt as Stage) : "intro";
       setErrors({});
@@ -173,7 +202,17 @@ export default function AssessmentPage() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  // Keep answers so they survive a visit to a role roadmap page and back.
+  useEffect(() => {
+    if (stage === "intro") return;
+    sessionStorage.setItem(
+      SNAPSHOT_KEY,
+      JSON.stringify({ stage, planStep, contact, experience, status, workAuthorization, education, skills, customSkills, leadId: leadId.current }),
+    );
+  }, [stage, planStep, contact, experience, status, workAuthorization, education, skills, customSkills]);
+
   const go = (s: Stage) => {
+    sessionStorage.removeItem(RETURN_KEY);
     setErrors({});
     window.history.pushState({ ...window.history.state, asmt: s }, "");
     setStage(s);
@@ -574,14 +613,15 @@ export default function AssessmentPage() {
                 </div>
                 <div className="as-roles">
                   {roles.map((r) => (
-                    <article key={r.job_title} className="as-role">
+                    <Link key={r.job_title} href={rolePath(r.domain, r.job_title)} className="as-role" aria-label={`View ${r.job_title} roadmap`} onClick={() => sessionStorage.setItem(RETURN_KEY, "1")}>
                       <h3>{r.job_title}</h3>
                       <p>{r.career_path.current_role.description}</p>
                       <div className="as-role__path">
                         <div><span>Next</span>{r.career_path.next_milestone.title}</div>
                         <div><span>Goal</span>{r.career_path.ultimate_goal.title}</div>
                       </div>
-                    </article>
+                      <span className="as-role__btn">View Roadmap <ArrowRight size={14} /></span>
+                    </Link>
                   ))}
                 </div>
 

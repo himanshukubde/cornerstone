@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Lock, Route, Target, UserCheck } from "lucide-react";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
 import "../contact.css";
 import "./assessment.css";
@@ -9,6 +9,12 @@ export const metadata = {
   description:
     "Skilled but getting no callbacks? Take the career assessment or book a consultation to find out what employers see.",
 };
+
+const steps = [
+  { icon: UserCheck, title: "Tell us about you", text: "A few quick tap-through questions. No long forms." },
+  { icon: Target, title: "Pick your skills", text: "Select the technologies you work with." },
+  { icon: Route, title: "See where you fit", text: "Get your best-fit domain, roles and career path." },
+];
 
 const CALENDLY_URL = "https://calendly.com/services-actcornerstone/30min";
 
@@ -39,6 +45,8 @@ export default function AssessmentPage() {
 
       <section className="cs-assess-section">
         <div className="cs-assess-card">
+          <span className="cs-assess-card__eyebrow">Get started</span>
+          <h2 className="cs-assess-card__title">Find out where you fit in the US tech market</h2>
           <p className="cs-assess-card__lead">
             For tech professionals seeking a strategic career placement:
           </p>
@@ -55,8 +63,21 @@ export default function AssessmentPage() {
               Book consultation
             </a>
           </div>
-          <p className="cs-assess-card__note">Takes 2 minutes · Launches your technical profile</p>
+          <p className="cs-assess-card__note">
+            <Lock size={13} /> Takes 2 minutes · Launches your technical profile · Private, no spam
+          </p>
         </div>
+
+        <ol className="cs-assess-steps">
+          {steps.map((s, i) => (
+            <li key={s.title} className="cs-assess-step">
+              <span className="cs-assess-step__icon"><s.icon size={20} /></span>
+              <span className="cs-assess-step__label">Step {i + 1}</span>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
+            </li>
+          ))}
+        </ol>
 
         <p className="cs-assess-hire">
           Looking to hire instead? <Link href="/contact">Go here</Link>
