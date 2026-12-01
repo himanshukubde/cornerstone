@@ -327,9 +327,7 @@ export default function JobsPage() {
                 {/* Apply Button */}
                 <div style={{ display: "flex", alignItems: "center" }}>
                   <Link
-                    href={`/contact?subject=${encodeURIComponent(
-                      `Job Application: ${job.title} (${job.id})`
-                    )}`}
+                    href={`/apply?job=${encodeURIComponent(job.id)}&title=${encodeURIComponent(job.title)}`}
                     className="cs-btn-apply"
                   >
                     <span>Apply for Role</span>

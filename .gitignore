@@ -48,3 +48,6 @@ public/images/capabilities/rgp_hd/
 public/images/capabilities/*-old.jpg
 public/images/hero/*-old.jpg
 
+
+# Local Netlify folder
+.netlify

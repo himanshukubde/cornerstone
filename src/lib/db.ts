@@ -43,6 +43,35 @@ export interface ContactSubmission {
   createdAt: string;
 }
 
+export interface JobApplication {
+  id: string;
+  /** Role applied for, when the applicant came from a job listing */
+  job?: { id: string; title: string };
+  experience: string;
+  status: string;
+  workAuthorization: string;
+  /** True when work authorization is "Other / Not sure" (high-priority advisor lead) */
+  advisorLead: boolean;
+  education: {
+    level: string;
+    field: string;
+    university: string;
+    graduationYear: string;
+    country: string;
+  };
+  skills: string[];
+  contact: { fullName: string; email: string; phone: string };
+  resume: {
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    /** Base64 file content. Never returned by list endpoints. */
+    contentBase64: string;
+  };
+  reviewStatus: "new" | "reviewing" | "shortlisted" | "archived";
+  createdAt: string;
+}
+
 const DB_DIR = path.join(process.cwd(), "data", "db");
 
 function ensureDirectoryExists() {
@@ -51,12 +80,12 @@ function ensureDirectoryExists() {
   }
 }
 
-function getFilePath(collection: "users" | "jobs" | "contacts"): string {
+function getFilePath(collection: "users" | "jobs" | "contacts" | "applications"): string {
   ensureDirectoryExists();
   return path.join(DB_DIR, `${collection}.json`);
 }
 
-function readCollection<T>(collection: "users" | "jobs" | "contacts"): T[] {
+function readCollection<T>(collection: "users" | "jobs" | "contacts" | "applications"): T[] {
   const filePath = getFilePath(collection);
   if (!fs.existsSync(filePath)) {
     // Seed initial data if needed
@@ -77,7 +106,7 @@ function readCollection<T>(collection: "users" | "jobs" | "contacts"): T[] {
   }
 }
 
-function writeCollection<T>(collection: "users" | "jobs" | "contacts", data: T[]): void {
+function writeCollection<T>(collection: "users" | "jobs" | "contacts" | "applications", data: T[]): void {
   ensureDirectoryExists();
   const filePath = getFilePath(collection);
   const tempPath = `${filePath}.tmp`;
@@ -229,12 +258,21 @@ const jsonDb = {
     writeCollection("contacts", contacts);
     return true;
   },
+
+  // Job Applications
+  getApplications: (): JobApplication[] => readCollection<JobApplication>("applications"),
+  createApplication: (application: JobApplication): JobApplication => {
+    const applications = readCollection<JobApplication>("applications");
+    applications.unshift(application);
+    writeCollection("applications", applications);
+    return application;
+  },
 };
 
 // ---------------------------------------------------------------------------
 // MongoDB backend (used automatically when MONGODB_URI is set)
 // ---------------------------------------------------------------------------
-type CollectionName = "users" | "jobs" | "contacts";
+type CollectionName = "users" | "jobs" | "contacts" | "applications";
 
 const globalForMongo = globalThis as unknown as {
   _mongoClientPromise?: Promise<MongoClient>;
@@ -338,6 +376,16 @@ const mongoDb = {
   updateContactStatus: async (id: string, status: ContactSubmission["status"]): Promise<boolean> => {
     const res = await (await col("contacts")).updateOne({ id }, { $set: { status } });
     return res.matchedCount > 0;
+  },
+
+  getApplications: async (): Promise<JobApplication[]> =>
+    (await (await col("applications"))
+      .find({}, NO_ID)
+      .sort({ createdAt: -1 })
+      .toArray()) as unknown as JobApplication[],
+  createApplication: async (application: JobApplication): Promise<JobApplication> => {
+    await (await col("applications")).insertOne({ ...application });
+    return application;
   },
 };
 
