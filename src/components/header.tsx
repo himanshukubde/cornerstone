@@ -590,13 +590,13 @@ export function SiteHeader() {
 
                 {/* 3. Assessment & Enrollment */}
                 <li className="rgp-nav-item">
-                  <a
-                    href="#assessment-enrollment"
+                  <Link
+                    href="/assessment"
                     className="rgp-nav-btn"
                     onClick={() => setOpenMenu(null)}
                   >
                     <span className="rgp-nav-text">Assessment &amp; Enrollment</span>
-                  </a>
+                  </Link>
                 </li>
 
                 {/* 4. Career at CORNERSTONE */}
@@ -1153,7 +1153,7 @@ export function SiteHeader() {
                   );
                 })}
                 {[
-                  ["Assessment & Enrollment", "/services/workforce-compliance"],
+                  ["Assessment & Enrollment", "/assessment"],
                   ["Career at CORNERSTONE", "/jobs"],
                   ["Jobs", "/jobs"],
                 ].map(([label, href]) => (

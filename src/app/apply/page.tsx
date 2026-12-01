@@ -1,441 +1,634 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, ShieldCheck, Clock, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { LucideIcon } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  BookOpen,
+  Briefcase,
+  Check,
+  CheckCircle2,
+  Clock,
+  Compass,
+  FileText,
+  GraduationCap,
+  HelpCircle,
+  Layers,
+  Loader2,
+  Lock,
+  Medal,
+  MessagesSquare,
+  Plus,
+  Rocket,
+  School,
+  Search,
+  Send,
+  Shuffle,
+  Sparkles,
+  Sprout,
+  Target,
+  X,
+} from "lucide-react";
 import { SiteHeader, SiteFooter } from "@/components/site-chrome";
-import { renderApplicationImage } from "@/lib/application-image";
+import { actDomainDataset, actJobRoleDetail } from "@/data/assessment-dataset";
+import { allSkills, matchDomain, skillInStack } from "@/lib/assessment-match";
 import {
   EDUCATION_OPTIONS,
   EXPERIENCE_OPTIONS,
-  MAX_RESUME_BYTES,
-  MAX_SKILLS,
   MIN_SKILLS,
-  RESUME_EXTENSIONS,
-  SKILL_SUGGESTIONS,
   STATUS_OPTIONS,
   WORK_AUTH_OPTIONS,
   WORK_AUTH_OTHER,
-  validateApplication,
-  type ApplicationPayload,
+  validateContact,
 } from "@/lib/application-schema";
 import "./apply.css";
-import "../contact.css";
 
-type StepKey = "experience" | "status" | "auth" | "education" | "education-detail" | "skills" | "contact";
-const STEPS: { key: StepKey; label: string; n: number }[] = [
-  { key: "experience", label: "Experience", n: 1 },
-  { key: "status", label: "Status", n: 2 },
-  { key: "auth", label: "Work authorization", n: 3 },
-  { key: "education", label: "Education level", n: 4 },
-  { key: "education-detail", label: "Education details", n: 4 },
-  { key: "skills", label: "Top skills", n: 5 },
-  { key: "contact", label: "Contact & resume", n: 6 },
+const CALENDLY_URL = "https://calendly.com/services-actcornerstone/30min";
+
+type Stage = "intro" | "details" | 1 | 2 | 3 | 4 | 5 | "result" | "plan";
+
+const PROGRESS: Record<string, number> = { details: 8, 1: 25, 2: 42, 3: 58, 4: 74, 5: 90 };
+
+const TRACK = [
+  { key: "details", label: "Your details" },
+  { key: 1, label: "Experience" },
+  { key: 2, label: "Current status" },
+  { key: 3, label: "Work authorization" },
+  { key: 4, label: "Education" },
+  { key: 5, label: "Top skills" },
+] as const;
+
+const OPTION_ICONS: Record<string, LucideIcon> = {
+  "Student / No experience": GraduationCap,
+  "0-1 year": Sprout,
+  "1-3 years": Layers,
+  "3-6 years": Briefcase,
+  "6+ years": Award,
+  "Currently employed": Briefcase,
+  "Actively job seeking": Search,
+  "Student / Recent grad": GraduationCap,
+  "Career switching": Shuffle,
+  "High School / Diploma": School,
+  "Bachelor's degree": BookOpen,
+  "Master's degree": Award,
+  "PhD / Doctorate": Medal,
+};
+
+const PLAN_STEPS: { title: string; icon: LucideIcon; desc: string; note: string }[] = [
+  { title: "Resume Optimization", icon: FileText, desc: "We analyze your experience and skills to build 3 targeted, role-specific resume variants designed to bypass automated ATS scanners.", note: "ATS-optimized formatting ensures your resume is read by humans, not bots." },
+  { title: "Job Sourcing & Marketing", icon: Send, desc: "We handle your submissions completely, applying to 50+ targeted positions per campaign cycle across Jobright, LinkedIn, and visa-sponsoring US employers.", note: "Sourcing runs in the background daily, saving you 25+ hours every week." },
+  { title: "Deep Interview Readiness", icon: MessagesSquare, desc: "We prepare you with technical questions (SQL, Python, ML concepts) and behavioral mock reviews using the structured STAR format.", note: "Role-specific mock evaluations eliminate anxiety before your interviews." },
+  { title: "Certifications & Training", icon: Award, desc: "We align your profile skills with industry-vetted certifications (AWS, Terraform, Snowflake, PyTorch) that US recruiters actively value.", note: "Bridging technical gaps adds instant credibility to your profile." },
+  { title: "Final Audit & Campaign Launch", icon: Rocket, desc: "A final structural review of your targets and profile with your dedicated Curator before activating your outreach cycle.", note: "Your job search, fully managed. The next milestone is your offer letter." },
 ];
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(new Error("Could not read the resume file."));
-    reader.readAsDataURL(file);
-  });
+/** Eases a number up from 0 to `target` once `run` is true. Respects reduced motion. */
+function useCountUp(target: number, run: boolean) {
+  const [value, setValue] = useState(0);
+  useEffect(() => {
+    if (!run) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const duration = reduce ? 1 : 1200;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / duration);
+      setValue(Math.round(target * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, run]);
+  return run ? value : 0;
 }
 
-function OptionList({ options, value, onPick, grid }: { options: readonly string[]; value: string; onPick: (v: string) => void; grid?: boolean }) {
+function Choice({
+  label,
+  hint,
+  icon: Icon,
+  index,
+  selected,
+  onPick,
+}: {
+  label: string;
+  hint?: string;
+  icon?: LucideIcon;
+  index: number;
+  selected: boolean;
+  onPick: () => void;
+}) {
   return (
-    <div className={`cs-apply-options ${grid ? "cs-apply-options--grid" : ""}`} role="radiogroup">
-      {options.map((o) => (
-        <button key={o} type="button" role="radio" aria-checked={value === o} className="cs-apply-option" onClick={() => onPick(o)}>
-          {o}
-        </button>
-      ))}
-    </div>
+    <button type="button" role="radio" aria-checked={selected} className="as-choice" onClick={onPick}>
+      {Icon && (
+        <span className="as-choice__icon">
+          <Icon size={18} />
+        </span>
+      )}
+      <span className="as-choice__text">
+        <span className="as-choice__label">{label}</span>
+        {hint && <span className="as-choice__hint">{hint}</span>}
+      </span>
+      <span className="as-choice__key" aria-hidden="true">
+        {selected ? <Check size={14} /> : index + 1}
+      </span>
+    </button>
   );
 }
 
-export default function ApplyPage() {
-  const [stepIndex, setStepIndex] = useState(0);
+export default function AssessmentPage() {
+  const [stage, setStage] = useState<Stage>("intro");
+  const [planStep, setPlanStep] = useState(0);
+  const [contact, setContact] = useState({ name: "", email: "", phone: "" });
   const [experience, setExperience] = useState("");
   const [status, setStatus] = useState("");
   const [workAuthorization, setWorkAuthorization] = useState("");
-  const [eduLevel, setEduLevel] = useState("");
-  const [edu, setEdu] = useState({ field: "", university: "", graduationYear: "", country: "" });
+  const [education, setEducation] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
-  const [skillInput, setSkillInput] = useState("");
-  const [contact, setContact] = useState({ fullName: "", email: "", phone: "" });
-  const [resume, setResume] = useState<File | null>(null);
-
-  // Arriving from a job listing: /apply?job=<id>&title=<title>
-  const search = useSyncExternalStore(
-    () => () => {},
-    () => window.location.search,
-    () => ""
-  );
-  const job = useMemo(() => {
-    const q = new URLSearchParams(search);
-    const id = q.get("job")?.trim();
-    const title = q.get("title")?.trim();
-    return id && title ? { id: id.slice(0, 100), title: title.slice(0, 200) } : null;
-  }, [search]);
-
+  const [customSkills, setCustomSkills] = useState<string[]>([]);
+  const [skillQuery, setSkillQuery] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [apiError, setApiError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ id: string; image: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const leadId = useRef<string | null>(null);
 
-  const step = STEPS[stepIndex];
-  const progress = result ? 100 : Math.round((stepIndex / STEPS.length) * 100);
+  const firstName = contact.name.trim().split(/\s+/)[0] || "";
+  const skillOptions = useMemo(() => [...allSkills(), ...customSkills], [customSkills]);
+  const result = useMemo(() => (stage === "result" || stage === "plan" ? matchDomain(skills) : null), [stage, skills]);
+  const lean = useMemo(() => (stage === 5 && skills.length >= 3 ? matchDomain(skills) : null), [stage, skills]);
+  const matchShown = useCountUp(result?.percent ?? 0, stage === "result");
 
-  const go = (i: number) => {
+  // Every step is its own browser-history entry, so the browser/phone Back button
+  // steps back one screen at a time instead of leaving /apply.
+  useEffect(() => {
+    // A refresh loses the answers, so always restart at the intro and drop any stale step.
+    window.history.replaceState({ ...window.history.state, asmt: "intro" }, "");
+    const onPop = (e: PopStateEvent) => {
+      const s = e.state && typeof e.state === "object" && "asmt" in e.state ? (e.state.asmt as Stage) : "intro";
+      setErrors({});
+      setStage(s);
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const go = (s: Stage) => {
     setErrors({});
-    setApiError(null);
-    setStepIndex(i);
+    window.history.pushState({ ...window.history.state, asmt: s }, "");
+    setStage(s);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const goBack = () => window.history.back();
+
+  const post = async (payload: unknown) => {
+    const res = await fetch("/api/applications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, data };
   };
 
-  const choose = (setter: (v: string) => void, value: string) => {
-    setter(value);
-    // Single-choice steps advance on selection
-    setTimeout(() => go(stepIndex + 1), 180);
-  };
-
-  // ---- skills ----
-  const addSkill = (raw: string) => {
-    const s = raw.trim();
-    if (!s) return;
-    if (skills.length >= MAX_SKILLS) {
-      setErrors({ skills: `You can add up to ${MAX_SKILLS} skills.` });
-      return;
-    }
-    if (skills.some((x) => x.toLowerCase() === s.toLowerCase())) {
-      setErrors({ skills: "That skill is already added." });
-      return;
-    }
-    setErrors({});
-    setSkills((prev) => [...prev, s]);
-    setSkillInput("");
-  };
-  const suggestions = useMemo(() => {
-    const q = skillInput.trim().toLowerCase();
-    const taken = new Set(skills.map((s) => s.toLowerCase()));
-    return SKILL_SUGGESTIONS.filter((s) => !taken.has(s.toLowerCase()) && (!q || s.toLowerCase().includes(q))).slice(0, 6);
-  }, [skillInput, skills]);
-
-  // ---- step validation (shared rules, per step) ----
-  const nextFromEducationDetail = () => {
-    const e: Record<string, string> = {};
-    if (edu.field.trim().length < 2) e.educationField = "Field of study is required.";
-    if (edu.university.trim().length < 2) e.educationUniversity = "University is required.";
-    if (!/^(19|20)\d{2}$/.test(edu.graduationYear.trim())) e.educationYear = "Enter a valid graduation year (e.g. 2024).";
-    if (edu.country.trim().length < 2) e.educationCountry = "Country is required.";
-    setErrors(e);
-    if (Object.keys(e).length === 0) go(stepIndex + 1);
-  };
-
-  const buildPayload = async (): Promise<ApplicationPayload> => ({
-    ...(job ? { job } : {}),
-    experience,
-    status,
-    workAuthorization,
-    education: { level: eduLevel, ...edu },
-    skills,
-    contact,
-    resume: resume
-      ? { fileName: resume.name, mimeType: resume.type, sizeBytes: resume.size, contentBase64: await fileToBase64(resume) }
-      : { fileName: "", mimeType: "", sizeBytes: 0, contentBase64: "" },
-  });
-
-  const submit = async (e: React.FormEvent) => {
+  const submitDetails = async (e: React.FormEvent) => {
     e.preventDefault();
-    setApiError(null);
-    if (resume && resume.size > MAX_RESUME_BYTES) {
-      setErrors({ resume: "Resume must be 3 MB or smaller." });
-      return;
-    }
-    let payload: ApplicationPayload;
-    try {
-      payload = await buildPayload();
-    } catch (err) {
-      setErrors({ resume: err instanceof Error ? err.message : "Could not read the resume file." });
-      return;
-    }
-    const v = validateApplication(payload);
+    const v = validateContact(contact);
     setErrors(v);
     if (Object.keys(v).length > 0) return;
-
-    setSubmitting(true);
+    setSaving(true);
     try {
-      const res = await fetch("/api/applications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (data.details) setErrors(data.details);
-        throw new Error(data.error || "Failed to submit your application. Please try again.");
+      // Saved immediately so the lead exists even if the assessment is abandoned.
+      const { ok, data } = await post({ action: "start", contact });
+      if (ok && data.id) leadId.current = data.id;
+      else if (!ok && data.details) {
+        setErrors(data.details);
+        return;
       }
-      // Only after a confirmed save do we generate the summary image.
-      const image = await renderApplicationImage(payload, {
-        id: data.id,
-        submittedAt: new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
-        advisorLead: workAuthorization === WORK_AUTH_OTHER,
-      });
-      setResult({ id: data.id, image });
-    } catch (err) {
-      setApiError(err instanceof Error ? err.message : "Failed to submit your application.");
+    } catch {
+      // Saving is best-effort; never block the candidate from continuing.
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
+    go(1);
   };
 
-  const downloadImage = () => {
-    if (!result) return;
-    const a = document.createElement("a");
-    a.href = result.image;
-    a.download = `cornerstone-application-${result.id}.png`;
-    a.click();
+  const choiceFor = (s: 1 | 2 | 3 | 4) =>
+    s === 1
+      ? { options: [...EXPERIENCE_OPTIONS] as string[], value: experience, set: setExperience, key: "experience", msg: "Please select an experience level to continue." }
+      : s === 2
+        ? { options: [...STATUS_OPTIONS] as string[], value: status, set: setStatus, key: "status", msg: "Please select a status to continue." }
+        : s === 3
+          ? { options: [...WORK_AUTH_OPTIONS, WORK_AUTH_OTHER] as string[], value: workAuthorization, set: setWorkAuthorization, key: "workAuthorization", msg: "Please select a work authorization to continue." }
+          : { options: [...EDUCATION_OPTIONS] as string[], value: education, set: setEducation, key: "education", msg: "Please select an education level to continue." };
+
+  const continueFrom = (s: 1 | 2 | 3 | 4) => {
+    const c = choiceFor(s);
+    if (!c.value) {
+      setErrors({ [c.key]: c.msg });
+      return;
+    }
+    if (s === 3 && leadId.current) {
+      void post({ action: "progress", id: leadId.current, workAuthorization: c.value }).catch(() => {});
+    }
+    go((s + 1) as Stage);
   };
 
-  const fieldError = (k: string) => (errors[k] ? <p className="cs-apply-error" role="alert">{errors[k]}</p> : null);
+  // Keyboard: 1-9 picks an option, Enter continues (never while typing in a field).
+  useEffect(() => {
+    if (typeof stage !== "number" || stage === 5) return;
+    const s = stage as 1 | 2 | 3 | 4;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+      const c = choiceFor(s);
+      const n = parseInt(e.key, 10);
+      if (n >= 1 && n <= c.options.length) {
+        c.set(c.options[n - 1]);
+        setErrors({});
+      } else if (e.key === "Enter" && c.value && el?.tagName !== "BUTTON") {
+        continueFrom(s);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, experience, status, workAuthorization, education]);
+
+  const toggleSkill = (s: string) =>
+    setSkills((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
+
+  const q = skillQuery.trim();
+  const filteredSkills = useMemo(
+    () => skillOptions.filter((s) => !q || s.toLowerCase().includes(q.toLowerCase())),
+    [skillOptions, q]
+  );
+  const canAddCustom = q.length > 0 && !skillOptions.some((s) => s.toLowerCase() === q.toLowerCase());
+
+  const addSkillFromQuery = () => {
+    if (!q) return;
+    const existing = skillOptions.find((s) => s.toLowerCase() === q.toLowerCase());
+    if (existing) {
+      if (!skills.includes(existing)) setSkills((p) => [...p, existing]);
+    } else {
+      setCustomSkills((p) => [...p, q]);
+      setSkills((p) => [...p, q]);
+    }
+    setSkillQuery("");
+  };
+
+  const findDomain = () => {
+    if (skills.length < MIN_SKILLS) {
+      setErrors({ skills: `Please select at least ${MIN_SKILLS} technical skills to receive an accurate domain match.` });
+      return;
+    }
+    const m = matchDomain(skills);
+    if (leadId.current) {
+      void post({
+        action: "complete",
+        id: leadId.current,
+        experience,
+        status,
+        workAuthorization,
+        education,
+        skills,
+        matchedDomain: m.domain,
+        matchPercent: m.percent,
+      }).catch(() => {});
+    }
+    go("result");
+  };
+
+  const fieldError = (k: string) => (errors[k] ? <p className="as-error" role="alert">{errors[k]}</p> : null);
+
+  const domain = result ? actDomainDataset[result.domain] : null;
+  const roles = result ? actJobRoleDetail.filter((r) => r.domain === result.domain) : [];
+  const isResult = stage === "result";
+  const activeIdx = stage === "intro" ? -1 : stage === "details" ? 0 : typeof stage === "number" ? stage : TRACK.length;
+  const progress = typeof stage === "number" || stage === "details" ? PROGRESS[String(stage)] : 0;
+
+  const stepHeader = (n: number) => (
+    <div className="as-topbar">
+      <button type="button" className="as-back" onClick={goBack}><ArrowLeft size={15} /> Back</button>
+      <span className="as-stepcount">Step {n} of 5</span>
+    </div>
+  );
+
+  const choiceStep = (s: 1 | 2 | 3 | 4, title: string, sub: string) => {
+    const c = choiceFor(s);
+    return (
+      <div className="as-card" key={`step-${s}`}>
+        {stepHeader(s)}
+        <h2 className="as-q">{title}</h2>
+        <p className="as-sub">{sub}</p>
+        {s === 3 ? (
+          <>
+            <div className="as-choices as-choices--pills" role="radiogroup">
+              {WORK_AUTH_OPTIONS.map((o, i) => (
+                <Choice key={o} label={o} index={i} selected={workAuthorization === o} onPick={() => { setWorkAuthorization(o); setErrors({}); }} />
+              ))}
+            </div>
+            <div className="as-choices" role="radiogroup" style={{ marginTop: 12 }}>
+              <Choice
+                label="Other / Not sure"
+                hint="We'll help you figure this out"
+                icon={HelpCircle}
+                index={WORK_AUTH_OPTIONS.length}
+                selected={workAuthorization === WORK_AUTH_OTHER}
+                onPick={() => { setWorkAuthorization(WORK_AUTH_OTHER); setErrors({}); }}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="as-choices" role="radiogroup">
+            {c.options.map((o, i) => (
+              <Choice key={o} label={o} icon={OPTION_ICONS[o]} index={i} selected={c.value === o} onPick={() => { c.set(o); setErrors({}); }} />
+            ))}
+          </div>
+        )}
+        {fieldError(c.key)}
+        <div className="as-actions">
+          <button type="button" className="as-btn" onClick={() => continueFrom(s)}>Continue <ArrowRight size={16} /></button>
+          <span className="as-keyhint">Press a number to choose, <kbd>Enter</kbd> to continue</span>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <main className="cs-contact-page">
+    <main className="as-page">
       <SiteHeader />
 
-      <section className="cs-contact-hero">
-        <div className="cs-contact-hero__bg" aria-hidden="true" />
-        <div className="cs-contact-hero__glow" aria-hidden="true" />
-        <div className="cs-contact-hero__inner">
-          <div className="cs-contact-hero__badge">
-            <span className="cs-contact-hero__dot" />
-            <span>Careers</span>
-          </div>
-          <h1 className="cs-contact-hero__title">
-            Apply to<br />
-            Cornerstone<span className="accent-dot">.</span>
-          </h1>
-          <p className="cs-contact-hero__subtitle">
-            Six short steps. We use your answers to match you with the right opportunities and advisors.
-          </p>
-          <div className="cs-contact-hero__pills">
-            <div className="cs-contact-hero__pill"><Clock size={15} /><span>About 3 minutes</span></div>
-            <div className="cs-contact-hero__pill"><ShieldCheck size={15} /><span>Confidential</span></div>
-            <div className="cs-contact-hero__pill"><Users size={15} /><span>Reviewed by our team</span></div>
-          </div>
-        </div>
-      </section>
-
-      <section className="cs-apply-section" aria-live="polite">
-        <div className="cs-apply-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-          <div className="cs-apply-progress__bar" style={{ width: `${progress}%` }} />
-        </div>
-
-        <div className="cs-form-card">
-          {result ? (
-            <div className="cs-apply-result">
-              <div style={{ textAlign: "center" }}>
-                <CheckCircle2 size={36} color="#1A237E" />
-                <h2 className="cs-apply-question" style={{ marginTop: 10 }}>Application submitted.</h2>
-                <p className="cs-apply-hint" style={{ marginBottom: 0 }}>
-                  Thank you. Your reference is <strong>{result.id}</strong>. Below is a summary of what you submitted.
-                  It was created on your device and is not shared publicly.
-                </p>
-              </div>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={result.image} alt="Summary of your submitted application" />
-              <div className="cs-apply-result__actions">
-                <button type="button" className="cs-submit-btn" onClick={downloadImage}>
-                  <Download size={16} /> Download summary image
-                </button>
+      <div className={`as-shell ${isResult ? "as-shell--result" : ""}`}>
+        {!isResult && (
+          <aside className="as-aside">
+            <div className="as-aside__bg" aria-hidden="true" />
+            <div className="as-aside__glow" aria-hidden="true" />
+            <div className="as-aside__inner">
+              <span className="as-eyebrow"><span className="as-dot" /> Career Alignment Assessment</span>
+              <h1 className="as-aside__title">
+                Find exactly where you fit in the US tech market<span className="as-accent">.</span>
+              </h1>
+              <ol className="as-track" aria-label="Assessment progress">
+                {TRACK.map((t, i) => {
+                  const state = i < activeIdx ? "done" : i === activeIdx ? "active" : "todo";
+                  return (
+                    <li key={String(t.key)} className={`as-track__item as-track__item--${state}`}>
+                      <span className="as-track__badge">{state === "done" ? <Check size={13} /> : i + 1}</span>
+                      <span className="as-track__label">{t.label}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+              <div className="as-aside__foot">
+                <span><Clock size={14} /> About 2 minutes</span>
+                <span><Lock size={14} /> Private. No spam, ever.</span>
               </div>
             </div>
-          ) : (
-            <>
-              <div className="cs-apply-topbar">
-                {stepIndex > 0 ? (
-                  <button type="button" className="cs-apply-back" onClick={() => go(stepIndex - 1)}>
+          </aside>
+        )}
+
+        <section className="as-main" aria-live="polite">
+          {typeof stage === "number" || stage === "details" ? (
+            <div className="as-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+              <div className="as-progress__bar" style={{ width: `${progress}%` }} />
+            </div>
+          ) : null}
+
+          <div className="as-scroll">
+          {stage === "intro" && (
+            <div className="as-card as-card--intro" key="intro">
+              <span className="as-eyebrow as-eyebrow--dark">Welcome</span>
+              <h2 className="as-q as-q--lg">This will take just 2 minutes.</h2>
+              <p className="as-sub">
+                A few quick questions about your background, then we show you exactly where you fit and what the path looks like.
+              </p>
+              <div className="as-points">
+                <div className="as-point"><span><Sparkles size={18} /></span><div><strong>No long forms</strong><p>Quick tap-through questions. Nothing complicated.</p></div></div>
+                <div className="as-point"><span><Compass size={18} /></span><div><strong>No pressure</strong><p>You&apos;re exploring, not committing. Go at your own pace.</p></div></div>
+                <div className="as-point"><span><Target size={18} /></span><div><strong>Personalized results</strong><p>Your answers shape your domain matches, no generic advice.</p></div></div>
+              </div>
+              <div className="as-actions">
+                <button type="button" className="as-btn" onClick={() => go("details")}>Start assessment <ArrowRight size={16} /></button>
+              </div>
+            </div>
+          )}
+
+          {stage === "details" && (
+            <div className="as-card" key="details">
+              <div className="as-topbar">
+                <button type="button" className="as-back" onClick={goBack}><ArrowLeft size={15} /> Back</button>
+                <span />
+              </div>
+              <h2 className="as-q">First, who are we talking to?</h2>
+              <p className="as-sub">A few details so we can save your results and follow up with the right matches.</p>
+              <form onSubmit={submitDetails} noValidate>
+                <div className="as-field">
+                  <label htmlFor="as-name">Full name <span>*</span></label>
+                  <input id="as-name" className="as-input" autoComplete="name" autoFocus value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} placeholder="e.g. Priya Sharma" />
+                  {fieldError("name")}
+                </div>
+                <div className="as-field">
+                  <label htmlFor="as-email">Email address <span>*</span></label>
+                  <input id="as-email" type="email" className="as-input" autoComplete="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} placeholder="you@email.com" />
+                  {fieldError("email")}
+                </div>
+                <div className="as-field">
+                  <label htmlFor="as-phone">Phone number <span>*</span></label>
+                  <input id="as-phone" type="tel" inputMode="tel" className="as-input" autoComplete="tel" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} placeholder="(999) 999-9999" />
+                  {fieldError("phone")}
+                </div>
+                <div className="as-actions">
+                  <button type="submit" className="as-btn" disabled={saving}>
+                    {saving ? <><Loader2 size={16} className="as-spin" /> Saving…</> : <>Continue to assessment <ArrowRight size={16} /></>}
+                  </button>
+                </div>
+                <p className="as-fine"><Lock size={12} /> Your details stay private. No spam, ever.</p>
+              </form>
+            </div>
+          )}
+
+          {stage === 1 && choiceStep(1, firstName ? `Nice to meet you, ${firstName}. How many years of experience do you have?` : "How many years of experience do you have?", "Be honest, we use this to suggest the best path for you.")}
+          {stage === 2 && choiceStep(2, "What is your current status?", "This helps us understand where you are right now.")}
+          {stage === 3 && choiceStep(3, "What is your work authorization?", "We use this to match you with the right opportunities.")}
+          {stage === 4 && choiceStep(4, "What is your highest education level?", "This helps us understand your academic background.")}
+
+          {stage === 5 && (
+            <div className="as-card as-card--skills" key="skills">
+              {stepHeader(5)}
+              <h2 className="as-q">Select your top technical skills</h2>
+              <p className="as-sub">Tap the ones you are comfortable with. We&apos;ll use them to match your domain.</p>
+
+              <div className="as-meter">
+                <svg viewBox="0 0 36 36" className="as-meter__ring" aria-hidden="true">
+                  <circle cx="18" cy="18" r="15.5" className="as-meter__track" />
+                  <circle cx="18" cy="18" r="15.5" className="as-meter__fill" style={{ strokeDashoffset: 97.4 * (1 - Math.min(skills.length, MIN_SKILLS) / MIN_SKILLS) }} />
+                </svg>
+                <div>
+                  <strong>{skills.length >= MIN_SKILLS ? "Great, that's enough to match you." : `Pick at least ${MIN_SKILLS} skills`}</strong>
+                  <span>{skills.length} selected{skills.length < MIN_SKILLS ? ` · ${MIN_SKILLS - skills.length} to go` : " · add more for a sharper match"}</span>
+                </div>
+              </div>
+
+              {lean && (
+                <div className="as-lean" key={lean.domain}>
+                  <Sparkles size={15} /> Early signal: your skills lean toward <strong>{lean.domain}</strong>
+                </div>
+              )}
+
+              {skills.length > 0 && (
+                <div className="as-tray" aria-label="Selected skills">
+                  {skills.map((s) => (
+                    <button key={s} type="button" className="as-tag" onClick={() => toggleSkill(s)} aria-label={`Remove ${s}`}>
+                      {s} <X size={12} />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="as-search">
+                <Search size={16} />
+                <input
+                  className="as-search__input"
+                  aria-label="Search or add a skill"
+                  placeholder="Search skills, or type your own and press Enter"
+                  value={skillQuery}
+                  maxLength={60}
+                  onChange={(e) => setSkillQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSkillFromQuery(); } }}
+                />
+                {canAddCustom && (
+                  <button type="button" className="as-search__add" onClick={addSkillFromQuery}><Plus size={13} /> Add &ldquo;{q}&rdquo;</button>
+                )}
+              </div>
+
+              <div className="as-skills">
+                {filteredSkills.map((s) => (
+                  <button key={s} type="button" aria-pressed={skills.includes(s)} className={`as-chip ${skills.includes(s) ? "as-chip--on" : ""}`} onClick={() => toggleSkill(s)}>
+                    {skills.includes(s) && <Check size={12} />} {s}
+                  </button>
+                ))}
+                {filteredSkills.length === 0 && !canAddCustom && <p className="as-empty">No skills match that search.</p>}
+              </div>
+              <p className="as-fine" style={{ marginTop: 10 }}>We map the skills you add to the domains they fit best, so your results reflect the full stack you know.</p>
+              {fieldError("skills")}
+
+              <div className="as-actions">
+                <button type="button" className="as-btn" disabled={skills.length < MIN_SKILLS} onClick={findDomain}>Find my domain <ArrowRight size={16} /></button>
+              </div>
+            </div>
+          )}
+
+          {stage === "result" && result && domain && (
+            <div className="as-result" key="result">
+              <section className="as-rhero">
+                <div className="as-rhero__bg" aria-hidden="true" />
+                <div className="as-rhero__glow" aria-hidden="true" />
+                <div className="as-rhero__inner">
+                  <div className="as-rhero__copy">
+                    <span className="as-eyebrow"><CheckCircle2 size={14} /> {firstName ? `${firstName}, you're closer than you think` : "You are closer to this path than you think"}</span>
+                    <span className="as-rbadge">{domain.growth_rank}</span>
+                    <h1 className="as-rtitle">{result.domain}</h1>
+                    <p className="as-rdesc">{domain.description}</p>
+                  </div>
+                  <div className="as-gauge" role="img" aria-label={`${result.percent} percent match`}>
+                    <svg viewBox="0 0 120 120">
+                      <circle cx="60" cy="60" r="54" className="as-gauge__track" />
+                      <circle cx="60" cy="60" r="54" className="as-gauge__fill" style={{ strokeDashoffset: 339.3 * (1 - matchShown / 100) }} />
+                    </svg>
+                    <div className="as-gauge__num"><strong>{matchShown}%</strong><span>match</span></div>
+                  </div>
+                </div>
+              </section>
+
+              <div className="as-rwrap">
+                <div className="as-stats">
+                  {[
+                    ["Salary range", domain.salary_range],
+                    ["Open roles", domain.open_roles],
+                    ["Growth rank", domain.growth_rank],
+                    ["Hiring timeline", domain.hiring_timeline],
+                  ].map(([k, v]) => (
+                    <div key={k} className="as-stat"><span>{k}</span><strong>{v}</strong></div>
+                  ))}
+                </div>
+
+                <div className="as-why"><h3>Why it matters</h3><p>{domain.why_it_matters}</p></div>
+
+                <div className="as-stack">
+                  <h3>Core tech stack</h3>
+                  <p>The primary technologies for this domain. Skills you selected are highlighted.</p>
+                  <div className="as-stack__chips">
+                    {domain.core_tech_stack.map((t) => (
+                      <span key={t} className={`as-tech ${skills.some((s) => skillInStack(s, [t])) ? "as-tech--on" : ""}`}>
+                        {skills.some((s) => skillInStack(s, [t])) && <Check size={12} />} {t}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="as-rolehead">
+                  <span className="as-eyebrow as-eyebrow--dark">Career paths</span>
+                  <h2>Vetted roles in {result.domain}</h2>
+                  <p>Where you start, and where each role can take you.</p>
+                </div>
+                <div className="as-roles">
+                  {roles.map((r) => (
+                    <article key={r.job_title} className="as-role">
+                      <h3>{r.job_title}</h3>
+                      <p>{r.career_path.current_role.description}</p>
+                      <div className="as-role__path">
+                        <div><span>Next</span>{r.career_path.next_milestone.title}</div>
+                        <div><span>Goal</span>{r.career_path.ultimate_goal.title}</div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                <section className="as-cta">
+                  <h2>Stop searching. Start interviewing.</h2>
+                  <p>Get positioned, get prepared, and walk in ready. See how we would get you there, or talk to an advisor.</p>
+                  <div className="as-cta__actions">
+                    <button type="button" className="as-btn" onClick={() => { setPlanStep(0); go("plan"); }}>See my plan <ArrowRight size={16} /></button>
+                    <a className="as-btn as-btn--ghost" href={CALENDLY_URL} target="_blank" rel="noopener noreferrer">Book consultation</a>
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+
+          {stage === "plan" && (() => {
+            const p = PLAN_STEPS[planStep];
+            const Icon = p.icon;
+            return (
+              <div className="as-card as-card--plan" key={`plan-${planStep}`}>
+                <div className="as-topbar">
+                  <span className="as-stepcount as-stepcount--left">Plan builder</span>
+                  <span className="as-stepcount">Step {planStep + 1} of {PLAN_STEPS.length}</span>
+                </div>
+                <div className="as-dots" aria-hidden="true">
+                  {PLAN_STEPS.map((_, i) => <span key={i} className={i <= planStep ? "on" : ""} />)}
+                </div>
+                <div className="as-planicon"><Icon size={28} /></div>
+                <h2 className="as-q">{p.title}</h2>
+                <p className="as-sub">{p.desc}</p>
+                <div className="as-note"><Sparkles size={15} /> {p.note}</div>
+                <div className="as-planbar">
+                  <button type="button" className="as-back" onClick={() => (planStep === 0 ? goBack() : setPlanStep(planStep - 1))}>
                     <ArrowLeft size={15} /> Back
                   </button>
-                ) : (
-                  <span />
-                )}
-                <span className="cs-apply-step">Step {step.n} of 6 · {step.label}</span>
+                  {planStep < PLAN_STEPS.length - 1 ? (
+                    <button type="button" className="as-btn as-btn--inline" onClick={() => setPlanStep(planStep + 1)}>Next step <ArrowRight size={16} /></button>
+                  ) : (
+                    <a className="as-btn as-btn--inline" href={CALENDLY_URL} target="_blank" rel="noopener noreferrer">Activate plan <Compass size={16} /></a>
+                  )}
+                </div>
               </div>
-              {job && <p className="cs-apply-note" style={{ textAlign: "left", margin: "-8px 0 16px" }}>Applying for: <strong>{job.title}</strong></p>}
-
-              {step.key === "experience" && (
-                <>
-                  <h2 className="cs-apply-question">How many years of experience do you have?</h2>
-                  <p className="cs-apply-hint">Be honest. We use this to suggest the best path for you.</p>
-                  <OptionList options={EXPERIENCE_OPTIONS} value={experience} onPick={(v) => choose(setExperience, v)} />
-                </>
-              )}
-
-              {step.key === "status" && (
-                <>
-                  <h2 className="cs-apply-question">What is your current status?</h2>
-                  <p className="cs-apply-hint">Select one to continue.</p>
-                  <OptionList options={STATUS_OPTIONS} value={status} onPick={(v) => choose(setStatus, v)} />
-                </>
-              )}
-
-              {step.key === "auth" && (
-                <>
-                  <h2 className="cs-apply-question">What is your work authorization?</h2>
-                  <p className="cs-apply-hint">We use this to match you with the right opportunities.</p>
-                  <div className="cs-apply-options cs-apply-options--grid" role="radiogroup">
-                    {WORK_AUTH_OPTIONS.map((o) => (
-                      <button key={o} type="button" role="radio" aria-checked={workAuthorization === o} className="cs-apply-option" onClick={() => choose(setWorkAuthorization, o)}>
-                        {o}
-                      </button>
-                    ))}
-                    <button type="button" role="radio" aria-checked={workAuthorization === WORK_AUTH_OTHER} className="cs-apply-option cs-apply-option--wide" onClick={() => choose(setWorkAuthorization, WORK_AUTH_OTHER)}>
-                      {WORK_AUTH_OTHER} → flags as high-priority advisor lead
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {step.key === "education" && (
-                <>
-                  <h2 className="cs-apply-question">What is your highest education?</h2>
-                  <p className="cs-apply-hint">Select one to continue.</p>
-                  <OptionList options={EDUCATION_OPTIONS} value={eduLevel} onPick={(v) => choose(setEduLevel, v)} />
-                  <p className="cs-apply-note">Next, you&apos;ll add a few education details (field, university, graduation year, country).</p>
-                </>
-              )}
-
-              {step.key === "education-detail" && (
-                <>
-                  <h2 className="cs-apply-question">Tell us about your education.</h2>
-                  <p className="cs-apply-hint">{eduLevel}</p>
-                  <div className="cs-form-row">
-                    <div className="cs-form-group">
-                      <label className="cs-label" htmlFor="edu-field">Field of study <span className="req">*</span></label>
-                      <input id="edu-field" className="cs-input" value={edu.field} onChange={(e) => setEdu({ ...edu, field: e.target.value })} placeholder="e.g. Computer Science" />
-                      {fieldError("educationField")}
-                    </div>
-                    <div className="cs-form-group">
-                      <label className="cs-label" htmlFor="edu-uni">University <span className="req">*</span></label>
-                      <input id="edu-uni" className="cs-input" value={edu.university} onChange={(e) => setEdu({ ...edu, university: e.target.value })} placeholder="e.g. University of Texas" />
-                      {fieldError("educationUniversity")}
-                    </div>
-                  </div>
-                  <div className="cs-form-row">
-                    <div className="cs-form-group">
-                      <label className="cs-label" htmlFor="edu-year">Graduation year <span className="req">*</span></label>
-                      <input id="edu-year" className="cs-input" inputMode="numeric" maxLength={4} value={edu.graduationYear} onChange={(e) => setEdu({ ...edu, graduationYear: e.target.value.replace(/\D/g, "") })} placeholder="e.g. 2024" />
-                      {fieldError("educationYear")}
-                    </div>
-                    <div className="cs-form-group">
-                      <label className="cs-label" htmlFor="edu-country">Country <span className="req">*</span></label>
-                      <input id="edu-country" className="cs-input" value={edu.country} onChange={(e) => setEdu({ ...edu, country: e.target.value })} placeholder="e.g. United States" />
-                      {fieldError("educationCountry")}
-                    </div>
-                  </div>
-                  <button type="button" className="cs-submit-btn" onClick={nextFromEducationDetail}>
-                    Continue <ArrowRight size={16} />
-                  </button>
-                </>
-              )}
-
-              {step.key === "skills" && (
-                <>
-                  <h2 className="cs-apply-question">List your top skills.</h2>
-                  <p className="cs-apply-hint">Start typing and we&apos;ll suggest matches. Add up to {MAX_SKILLS} skills you&apos;re most confident in.</p>
-                  <div className="cs-apply-skill-row">
-                    <input
-                      className="cs-input"
-                      aria-label="Add a skill"
-                      value={skillInput}
-                      onChange={(e) => setSkillInput(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSkill(skillInput); } }}
-                      placeholder="e.g. Data Analysis, React, Python…"
-                      maxLength={60}
-                    />
-                    <button type="button" className="cs-apply-add" onClick={() => addSkill(skillInput)} disabled={!skillInput.trim()}>Add</button>
-                  </div>
-                  {fieldError("skills")}
-
-                  {suggestions.length > 0 && (
-                    <>
-                      <span className="cs-apply-label">Autocomplete suggestions</span>
-                      <div className="cs-apply-chips">
-                        {suggestions.map((s) => (
-                          <button key={s} type="button" className="cs-apply-chip" onClick={() => addSkill(s)}>{s}</button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-
-                  {skills.length > 0 && (
-                    <>
-                      <span className="cs-apply-label">Added skills ({skills.length} of {MAX_SKILLS})</span>
-                      <div className="cs-apply-chips">
-                        {skills.map((s) => (
-                          <button key={s} type="button" className="cs-apply-chip cs-apply-chip--added" aria-label={`Remove ${s}`} onClick={() => setSkills(skills.filter((x) => x !== s))}>
-                            {s} ×
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-
-                  <button type="button" className="cs-submit-btn" style={{ marginTop: 24 }} disabled={skills.length < MIN_SKILLS} onClick={() => go(stepIndex + 1)}>
-                    Find my best-fit domains <ArrowRight size={16} />
-                  </button>
-                  {skills.length < MIN_SKILLS && <p className="cs-apply-note">Add at least {MIN_SKILLS} skills to continue.</p>}
-                </>
-              )}
-
-              {step.key === "contact" && (
-                <form onSubmit={submit} noValidate>
-                  <h2 className="cs-apply-question">Almost done. How do we reach you?</h2>
-                  <p className="cs-apply-hint">Add your contact details and upload your resume (PDF, DOC or DOCX, up to 3 MB).</p>
-                  {apiError && (
-                    <div className="cs-apply-banner" role="alert">
-                      <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                      <span>{apiError}</span>
-                    </div>
-                  )}
-                  <div className="cs-form-group">
-                    <label className="cs-label" htmlFor="ap-name">Full name <span className="req">*</span></label>
-                    <input id="ap-name" className="cs-input" autoComplete="name" value={contact.fullName} onChange={(e) => setContact({ ...contact, fullName: e.target.value })} placeholder="e.g. Eleanor Vance" />
-                    {fieldError("fullName")}
-                  </div>
-                  <div className="cs-form-row">
-                    <div className="cs-form-group">
-                      <label className="cs-label" htmlFor="ap-email">Email <span className="req">*</span></label>
-                      <input id="ap-email" type="email" className="cs-input" autoComplete="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} placeholder="you@email.com" />
-                      {fieldError("email")}
-                    </div>
-                    <div className="cs-form-group">
-                      <label className="cs-label" htmlFor="ap-phone">Phone <span className="req">*</span></label>
-                      <input id="ap-phone" type="tel" className="cs-input" autoComplete="tel" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} placeholder="(999) 999-9999" />
-                      {fieldError("phone")}
-                    </div>
-                  </div>
-                  <div className="cs-form-group">
-                    <label className="cs-label" htmlFor="ap-resume">Resume <span className="req">*</span></label>
-                    <input
-                      id="ap-resume"
-                      type="file"
-                      className="cs-input cs-apply-file"
-                      accept={RESUME_EXTENSIONS.map((x) => `.${x}`).join(",")}
-                      onChange={(e) => setResume(e.target.files?.[0] ?? null)}
-                    />
-                    {resume && <p className="cs-apply-note" style={{ textAlign: "left" }}>{resume.name} · {(resume.size / 1024).toFixed(0)} KB</p>}
-                    {fieldError("resume")}
-                  </div>
-                  <button type="submit" className="cs-submit-btn" disabled={submitting}>
-                    {submitting ? <><Loader2 size={16} className="cs-apply-spin" /> Submitting…</> : <>Submit application <ArrowRight size={16} /></>}
-                  </button>
-                </form>
-              )}
-            </>
-          )}
-        </div>
-      </section>
+            );
+          })()}
+          </div>
+        </section>
+      </div>
 
       <SiteFooter />
     </main>

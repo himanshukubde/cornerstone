@@ -45,31 +45,21 @@ export interface ContactSubmission {
 
 export interface JobApplication {
   id: string;
-  /** Role applied for, when the applicant came from a job listing */
-  job?: { id: string; title: string };
-  experience: string;
-  status: string;
-  workAuthorization: string;
-  /** True when work authorization is "Other / Not sure" (high-priority advisor lead) */
+  contact: { name: string; email: string; phone: string };
+  /** "started" once contact details are saved; "completed" after the assessment is finished */
+  stage: "started" | "completed";
+  workAuthorization?: string;
+  /** True when work authorization is "Other" (high-priority advisor lead) */
   advisorLead: boolean;
-  education: {
-    level: string;
-    field: string;
-    university: string;
-    graduationYear: string;
-    country: string;
-  };
-  skills: string[];
-  contact: { fullName: string; email: string; phone: string };
-  resume: {
-    fileName: string;
-    mimeType: string;
-    sizeBytes: number;
-    /** Base64 file content. Never returned by list endpoints. */
-    contentBase64: string;
-  };
+  experience?: string;
+  status?: string;
+  education?: string;
+  skills?: string[];
+  matchedDomain?: string;
+  matchPercent?: number;
   reviewStatus: "new" | "reviewing" | "shortlisted" | "archived";
   createdAt: string;
+  updatedAt: string;
 }
 
 const DB_DIR = path.join(process.cwd(), "data", "db");
@@ -267,6 +257,14 @@ const jsonDb = {
     writeCollection("applications", applications);
     return application;
   },
+  updateApplication: (id: string, patch: Partial<JobApplication>): boolean => {
+    const applications = readCollection<JobApplication>("applications");
+    const idx = applications.findIndex((a) => a.id === id);
+    if (idx === -1) return false;
+    applications[idx] = { ...applications[idx], ...patch, id, updatedAt: new Date().toISOString() };
+    writeCollection("applications", applications);
+    return true;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -386,6 +384,12 @@ const mongoDb = {
   createApplication: async (application: JobApplication): Promise<JobApplication> => {
     await (await col("applications")).insertOne({ ...application });
     return application;
+  },
+  updateApplication: async (id: string, patch: Partial<JobApplication>): Promise<boolean> => {
+    const { id: _ignored, ...rest } = patch;
+    void _ignored;
+    const res = await (await col("applications")).updateOne({ id }, { $set: { ...rest, updatedAt: new Date().toISOString() } });
+    return res.matchedCount > 0;
   },
 };
 

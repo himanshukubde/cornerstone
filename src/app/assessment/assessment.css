@@ -1,0 +1,89 @@
+/* Assessment & Enrollment landing page. Uses the site's existing colors and font. */
+
+.cs-contact-hero__title.cs-assess-hero__title {
+  max-width: 1100px;
+  font-size: clamp(30px, 4.4vw, 60px);
+}
+.cs-assess-hero__tagline {
+  margin-top: 18px;
+  font-size: clamp(17px, 1.5vw, 20px);
+  font-weight: 600;
+  color: #93C5FD;
+}
+
+.cs-assess-section {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 48px 20px 88px;
+  width: 100%;
+}
+
+.cs-assess-card {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  padding: 36px 32px;
+  text-align: center;
+}
+
+.cs-assess-card__lead {
+  font-size: 16px;
+  line-height: 1.6;
+  color: #0F172A;
+  margin: 0 0 24px;
+}
+
+.cs-assess-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px;
+}
+
+.cs-assess-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 32px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  border: 1px solid #1A237E;
+  color: #1A237E;
+  background: transparent;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.cs-assess-btn:hover { background: #1A237E; color: #FFFFFF; }
+.cs-assess-btn--solid { background: #1A237E; color: #FFFFFF; }
+.cs-assess-btn--solid:hover { background: #121858; }
+
+.cs-assess-card__note {
+  margin: 20px 0 0;
+  font-size: 12px;
+  color: #64748B;
+}
+
+.cs-assess-hire {
+  margin-top: 20px;
+  text-align: center;
+  font-size: 14px;
+  color: #64748B;
+}
+
+.cs-assess-hire a {
+  font-weight: 600;
+  color: #1A237E;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 640px) {
+  .cs-assess-card { padding: 28px 20px; }
+  .cs-assess-btn { width: 100%; }
+}

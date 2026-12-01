@@ -1,86 +1,103 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import { db, JobApplication } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { validateApplication, WORK_AUTH_OTHER, ApplicationPayload } from "@/lib/application-schema";
+import {
+  validateContact,
+  validateAnswers,
+  WORK_AUTH_OPTIONS,
+  WORK_AUTH_OTHER,
+  Contact,
+  AssessmentAnswers,
+} from "@/lib/application-schema";
 
-// Public: applicants submit the multi-step form.
+// Public. Three actions from the /apply assessment:
+//   start    -> saves the contact details as soon as they are entered, returns { id }
+//   progress -> saves work authorization (answered mid-flow), so an abandoned run still has it
+//   complete -> saves the full answers and the matched domain
+type Body =
+  | { action: "start"; contact: Contact }
+  | { action: "progress"; id: string; workAuthorization: string }
+  | ({ action: "complete"; id: string } & AssessmentAnswers);
+
+const SAVE_ERROR = "We could not save your details right now. Please try again later or contact us directly.";
+
 export async function POST(req: Request) {
-  let body: Partial<ApplicationPayload>;
+  let body: Body;
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
 
-  const errors = validateApplication(body);
-  if (Object.keys(errors).length > 0) {
-    return NextResponse.json({ error: "Validation failed. Please review your answers.", details: errors }, { status: 400 });
-  }
-  const p = body as ApplicationPayload;
-
-  const application: JobApplication = {
-    id: `app-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    ...(p.job ? { job: { id: p.job.id.trim(), title: p.job.title.trim() } } : {}),
-    experience: p.experience,
-    status: p.status,
-    workAuthorization: p.workAuthorization,
-    advisorLead: p.workAuthorization === WORK_AUTH_OTHER,
-    education: {
-      level: p.education.level,
-      field: p.education.field.trim(),
-      university: p.education.university.trim(),
-      graduationYear: p.education.graduationYear.trim(),
-      country: p.education.country.trim(),
-    },
-    skills: p.skills.map((s) => s.trim()),
-    contact: { fullName: p.contact.fullName.trim(), email: p.contact.email.trim(), phone: p.contact.phone.trim() },
-    resume: {
-      fileName: p.resume.fileName.trim(),
-      mimeType: p.resume.mimeType,
-      sizeBytes: p.resume.sizeBytes,
-      contentBase64: p.resume.contentBase64,
-    },
-    reviewStatus: "new",
-    createdAt: new Date().toISOString(),
-  };
-
   try {
-    await db.createApplication(application);
+    if (body.action === "start") {
+      const details = validateContact(body.contact);
+      if (Object.keys(details).length > 0) {
+        return NextResponse.json({ error: "Please check your details.", details }, { status: 400 });
+      }
+      const now = new Date().toISOString();
+      const lead: JobApplication = {
+        id: `asmt-${randomUUID()}`,
+        contact: {
+          name: body.contact.name.trim(),
+          email: body.contact.email.trim(),
+          phone: body.contact.phone.trim(),
+        },
+        stage: "started",
+        advisorLead: false,
+        reviewStatus: "new",
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.createApplication(lead);
+      return NextResponse.json({ id: lead.id }, { status: 201 });
+    }
+
+    if (body.action === "progress") {
+      if (typeof body.id !== "string" || ![...WORK_AUTH_OPTIONS, WORK_AUTH_OTHER].includes(body.workAuthorization as never)) {
+        return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+      }
+      const ok = await db.updateApplication(body.id, {
+        workAuthorization: body.workAuthorization,
+        advisorLead: body.workAuthorization === WORK_AUTH_OTHER,
+      });
+      return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Not found." }, { status: 404 });
+    }
+
+    if (body.action === "complete") {
+      const errors = validateAnswers(body);
+      if (typeof body.id !== "string" || Object.keys(errors).length > 0) {
+        return NextResponse.json({ error: "Please review your answers.", details: errors }, { status: 400 });
+      }
+      const ok = await db.updateApplication(body.id, {
+        stage: "completed",
+        experience: body.experience,
+        status: body.status,
+        workAuthorization: body.workAuthorization,
+        advisorLead: body.workAuthorization === WORK_AUTH_OTHER,
+        education: body.education,
+        skills: body.skills.map((s) => s.trim()),
+        matchedDomain: body.matchedDomain,
+        matchPercent: body.matchPercent,
+      });
+      return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Not found." }, { status: 404 });
+    }
   } catch (err) {
     // e.g. read-only filesystem on a host with no database configured
-    console.error("Failed to save application:", err);
-    return NextResponse.json(
-      { error: "We could not save your application right now. Please try again later or contact us directly." },
-      { status: 503 }
-    );
+    console.error("Failed to save assessment:", err);
+    return NextResponse.json({ error: SAVE_ERROR }, { status: 503 });
   }
 
-  return NextResponse.json({ message: "Application received.", id: application.id }, { status: 201 });
+  return NextResponse.json({ error: "Invalid request." }, { status: 400 });
 }
 
-// Admin only: list applications (resume contents are never included), or download one resume.
-export async function GET(req: Request) {
+// Admin only: list assessment leads.
+export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized access." }, { status: 401 });
   }
-  const { searchParams } = new URL(req.url);
-  const resumeId = searchParams.get("resume");
-  const all = await db.getApplications();
-
-  if (resumeId) {
-    const found = all.find((a) => a.id === resumeId);
-    if (!found) return NextResponse.json({ error: "Not found." }, { status: 404 });
-    const safeName = found.resume.fileName.replace(/[^\w.\- ]/g, "_");
-    return new NextResponse(Buffer.from(found.resume.contentBase64, "base64"), {
-      headers: {
-        "Content-Type": found.resume.mimeType || "application/octet-stream",
-        "Content-Disposition": `attachment; filename="${safeName}"`,
-        "Cache-Control": "private, no-store",
-      },
-    });
-  }
-
-  const applications = all.map((a) => ({ ...a, resume: { ...a.resume, contentBase64: undefined } }));
+  const applications = await db.getApplications();
   return NextResponse.json({ applications }, { headers: { "Cache-Control": "private, no-store" } });
 }
