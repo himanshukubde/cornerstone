@@ -1,0 +1,40 @@
+/* Industry index page — plain CSS (Tailwind utilities are not compiled in this project) */
+.ind-page { background:#F8FAFC; min-height:100vh; font-family:var(--font-poppins,'Poppins',sans-serif); color:#0F172A; width:100%; overflow-x:hidden; }
+
+.ind-bar { background:#121829; border-bottom:1px solid rgba(255,255,255,.1); color:#fff; padding:32px 0; }
+.ind-bar__inner { max-width:1440px; margin:0 auto; padding:0 40px; display:grid; grid-template-columns:repeat(4,1fr); gap:32px; }
+.ind-bar__val { font-size:clamp(28px,3vw,38px); font-weight:700; color:#38BDF8; line-height:1.1; }
+.ind-bar__label { margin-top:6px; font-size:11px; font-weight:600; letter-spacing:1.5px; text-transform:uppercase; color:#94A3B8; }
+
+.ind-sectors { max-width:1440px; margin:0 auto; padding:88px 40px; }
+.ind-sectors__head { text-align:center; max-width:760px; margin:0 auto 56px; }
+.ind-eyebrow { font-size:11px; font-weight:700; letter-spacing:3px; text-transform:uppercase; color:#455CB3; }
+.ind-sectors__title { margin-top:12px; font-size:clamp(28px,3.4vw,42px); font-weight:700; line-height:1.2; letter-spacing:-.02em; color:#0F172A; }
+.ind-sectors__desc { margin-top:16px; font-size:17px; line-height:1.6; color:#475569; }
+
+.ind-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:28px; }
+.ind-card { display:flex; flex-direction:column; background:#fff; border:1px solid #E2E8F0; border-radius:8px; overflow:hidden; box-shadow:0 1px 3px rgba(15,23,42,.06); transition:transform .3s ease, box-shadow .3s ease; }
+.ind-card:hover { transform:translateY(-4px); box-shadow:0 18px 40px rgba(15,23,42,.12); }
+.ind-card__img { position:relative; height:190px; background-size:cover; background-position:center; }
+.ind-card__shade { position:absolute; inset:0; background:linear-gradient(to top,#0B1120 0%,rgba(11,17,32,.55) 55%,transparent 100%); }
+.ind-card__tag { position:absolute; top:16px; left:16px; background:rgba(26,35,126,.92); color:#fff; font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; padding:4px 10px; border-radius:4px; }
+.ind-card__title { position:absolute; left:16px; right:16px; bottom:16px; margin:0; font-size:24px; font-weight:700; line-height:1.2; color:#fff; transition:color .2s; }
+.ind-card:hover .ind-card__title { color:#38BDF8; }
+.ind-card__body { flex:1; padding:24px; display:flex; flex-direction:column; }
+.ind-card__sub { font-size:11px; font-weight:700; letter-spacing:1.2px; text-transform:uppercase; color:#455CB3; margin-bottom:8px; }
+.ind-card__text { font-size:14px; line-height:1.65; color:#475569; margin-bottom:20px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.ind-card__subs { margin-top:auto; padding-top:16px; border-top:1px solid #F1F5F9; }
+.ind-card__subs-label { display:block; font-size:11px; font-weight:700; letter-spacing:1px; text-transform:uppercase; color:#64748B; margin-bottom:10px; }
+.ind-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.ind-chip { font-size:11px; font-weight:500; background:#F8FAFC; color:#334155; border:1px solid #E2E8F0; padding:4px 10px; border-radius:4px; }
+.ind-chip--more { font-weight:700; color:#1A237E; background:#EEF2FF; border-color:#EEF2FF; }
+.ind-card__foot { padding:0 24px 24px; }
+.ind-card__btn { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; padding:12px 16px; background:#F8FAFC; border:1px solid #E2E8F0; color:#1A237E; font-size:11px; font-weight:700; letter-spacing:2px; text-transform:uppercase; text-align:center; transition:all .2s; }
+.ind-card__btn:hover { background:#1A237E; border-color:#1A237E; color:#fff; }
+
+@media (max-width:1080px) { .ind-grid { grid-template-columns:repeat(2,1fr); } }
+@media (max-width:768px) {
+  .ind-bar__inner { grid-template-columns:repeat(2,1fr); padding:0 20px; gap:24px; }
+  .ind-sectors { padding:56px 20px; }
+}
+@media (max-width:640px) { .ind-grid { grid-template-columns:1fr; } }
